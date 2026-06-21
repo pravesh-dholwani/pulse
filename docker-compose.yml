@@ -1,0 +1,104 @@
+# Single command to run the whole system:  docker compose up
+#
+# Brings up Postgres + Redis, runs the schema migration once, then starts all
+# five app roles (api, fanout, scheduler, delivery, reaper) wired together over
+# the compose network. Open the console at http://localhost:8000/ui/
+#
+# Scale delivery workers:  docker compose up --scale delivery=4
+
+x-app-env: &app-env
+  WH_DATABASE_URL: postgresql://webhook:webhook@db:5432/webhook
+  WH_REDIS_URL: redis://redis:6379/0
+
+# Shared config for the long-running app roles. They start only after the DB and
+# Redis are healthy AND the one-shot migration has completed successfully.
+x-app: &app
+  image: webhook-delivery:local
+  build: .
+  environment: *app-env
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: webhook
+      POSTGRES_PASSWORD: webhook
+      POSTGRES_DB: webhook
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U webhook"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]   # AOF: in-flight entries survive restart
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redisdata:/data
+
+  # One-shot: applies db/migrations/*.sql then exits 0. Everything else waits on it.
+  migrate:
+    image: webhook-delivery:local
+    build: .
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "-m", "db.migrate"]
+    restart: "no"
+
+  api:
+    <<: *app
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+
+  fanout:
+    <<: *app
+    command: ["python", "-m", "workers.fanout"]
+
+  scheduler:
+    <<: *app
+    command: ["python", "-m", "workers.scheduler"]
+
+  delivery:
+    <<: *app
+    command: ["python", "-m", "workers.delivery"]
+
+  reaper:
+    <<: *app
+    command: ["python", "-m", "workers.reaper"]
+
+  # Example subscriber — simulates a downstream service receiving webhooks.
+  # Registers itself for user.* events and prints + verifies each delivery.
+  # Access logs:  docker compose logs -f subscriber
+  subscriber:
+    <<: *app
+    command: ["python", "examples/subscriber.py", "--secret", "demo-secret",
+              "--service", "http://api:8000",
+              "--public-url", "http://subscriber:9000/webhook"]
+    ports:
+      - "9000:9000"
+
+volumes:
+  pgdata:
+  redisdata:

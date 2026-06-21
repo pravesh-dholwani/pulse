@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Webhook Delivery — Console</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #171a23;
+    --panel-2: #1d2130;
+    --border: #272c3a;
+    --text: #e6e8ee;
+    --muted: #8b90a0;
+    --accent: #5b8cff;
+    --accent-soft: #1e2a4a;
+    --green: #34d399;
+    --green-soft: #10331f;
+    --amber: #fbbf24;
+    --amber-soft: #3a2e0a;
+    --red: #f87171;
+    --red-soft: #3a1414;
+    --blue: #60a5fa;
+    --blue-soft: #122236;
+    --purple: #c084fc;
+    --purple-soft: #2a1840;
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    position: sticky; top: 0; z-index: 20;
+  }
+  header .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--purple));
+    display: grid; place-items: center; font-size: 16px;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; color: var(--muted);
+    font-weight: 500; border: 1px solid transparent; user-select: none;
+  }
+  .tab:hover { color: var(--text); background: var(--panel-2); }
+  .tab.active { color: var(--text); background: var(--accent-soft); border-color: var(--accent); }
+  .toolbar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 14px 22px; color: var(--muted);
+  }
+  button, select {
+    font: inherit; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover:not(:disabled), select:hover { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.1); }
+  label.switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  main { padding: 0 22px 60px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; background: var(--panel-2); }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover { background: var(--panel-2); }
+  td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  .truncate { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .b-succeeded { color: var(--green); background: var(--green-soft); }
+  .b-failed    { color: var(--amber); background: var(--amber-soft); }
+  .b-exhausted { color: var(--red); background: var(--red-soft); }
+  .b-pending   { color: var(--blue); background: var(--blue-soft); }
+  .b-inflight  { color: var(--purple); background: var(--purple-soft); }
+  .b-active    { color: var(--green); background: var(--green-soft); }
+  .b-neutral   { color: var(--muted); background: var(--panel-2); border-color: var(--border); }
+  .counts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); }
+  .empty, .loading { padding: 40px; text-align: center; color: var(--muted); }
+  /* drawer */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40;
+    opacity: 0; pointer-events: none; transition: opacity .15s ease;
+  }
+  .overlay.open { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; height: 100%; width: min(820px, 94vw);
+    background: var(--bg); border-left: 1px solid var(--border); z-index: 50;
+    transform: translateX(100%); transition: transform .2s ease;
+    display: flex; flex-direction: column;
+  }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+  .drawer-head h2 { font-size: 15px; margin: 0; }
+  .drawer-body { overflow: auto; padding: 18px 20px; }
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 18px 0 8px; font-weight: 700; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 14px; margin-bottom: 6px; }
+  .kv .k { color: var(--muted); }
+  pre.payload {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; overflow: auto; font-family: var(--mono); font-size: 12.5px; margin: 0; max-height: 240px;
+  }
+  .delivery {
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; overflow: hidden; background: var(--panel);
+  }
+  .delivery-head { display: flex; align-items: center; gap: 12px; padding: 11px 14px; }
+  .delivery-head .url { flex: 1; min-width: 0; }
+  .attempts { border-top: 1px solid var(--border); background: var(--panel-2); }
+  .attempts table { font-size: 12.5px; }
+  .attempts th { background: transparent; }
+  .closebtn { background: transparent; border: none; font-size: 20px; color: var(--muted); padding: 2px 8px; }
+  .closebtn:hover { color: var(--text); }
+  .icon-btn { background: transparent; border: 1px solid var(--border); padding: 5px 9px; font-size: 12px; }
+  /* toast */
+  #toast {
+    position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 16px; z-index: 60; opacity: 0; transition: all .2s ease; pointer-events: none; font-weight: 500;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.err { border-color: var(--red); color: var(--red); }
+  #toast.ok { border-color: var(--green); color: var(--green); }
+  /* modals */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 70;
+    display: none; place-items: center;
+  }
+  .modal-overlay.open { display: grid; }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    width: min(500px, 94vw); padding: 26px;
+  }
+  .modal h3 { margin: 0 0 18px; font-size: 15px; font-weight: 700; }
+  .form-row { margin-bottom: 13px; }
+  .form-row label { display: block; color: var(--muted); font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .5px; margin-bottom: 5px; }
+  .form-row input, .form-row textarea {
+    width: 100%; font: inherit; font-family: var(--mono); font-size: 13px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); padding: 8px 10px; resize: vertical;
+  }
+  .form-row input:focus, .form-row textarea:focus { outline: none; border-color: var(--accent); }
+  .form-hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+  .result-box {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; font-family: var(--mono); font-size: 12.5px; margin-top: 14px;
+    display: none; line-height: 1.7;
+  }
+  .result-box.ok { border-color: var(--green); }
+  .result-box.err { border-color: var(--red); color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">🪝</div>
+  <h1>Webhook Delivery <span class="muted">Console</span></h1>
+  <div class="spacer"></div>
+  <div class="tabs">
+    <div class="tab active" data-tab="events">Events</div>
+    <div class="tab" data-tab="subs">Subscriptions</div>
+  </div>
+</header>
+
+<div class="toolbar">
+  <button id="refresh" class="primary">↻ Refresh</button>
+  <label class="switch"><input type="checkbox" id="auto" /> Auto-refresh (5s)</label>
+  <span id="page-controls" style="display:none;">
+    · Show
+    <select id="limit">
+      <option>25</option><option selected>50</option><option>100</option><option>200</option>
+    </select>
+    <button id="prev" class="icon-btn">‹ Prev</button>
+    <button id="next" class="icon-btn">Next ›</button>
+    <span id="range" class="muted"></span>
+  </span>
+  <span class="spacer" style="flex:1"></span>
+  <button id="btn-publish" class="primary">+ Publish Event</button>
+  <button id="btn-register" style="display:none;">+ Register Endpoint</button>
+  <span id="status" class="muted"></span>
+</div>
+
+<main>
+  <div id="view-events">
+    <div class="card">
+      <table>
+        <thead><tr>
+          <th>Time</th><th>Event type</th><th>Idempotency key</th>
+          <th>Fanned out</th><th>Deliveries</th>
+        </tr></thead>
+        <tbody id="events-body"></tbody>
+      </table>
+      <div id="events-empty" class="empty" style="display:none;">No events yet.</div>
+    </div>
+  </div>
+
+  <div id="view-subs" style="display:none;">
+    <div class="card">
+      <table>
+        <thead><tr>
+          <th>Endpoint URL</th><th>Tenant</th><th>Status</th>
+          <th>Subscribed patterns</th><th>Retry policy</th><th>Deliveries</th><th>Created</th>
+        </tr></thead>
+        <tbody id="subs-body"></tbody>
+      </table>
+      <div id="subs-empty" class="empty" style="display:none;">No subscriptions registered.</div>
+    </div>
+  </div>
+</main>
+
+<!-- ── Publish Event modal ─────────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-publish">
+  <div class="modal">
+    <h3>Publish Event</h3>
+    <div class="form-row">
+      <label>Event type</label>
+      <input id="pub-type" placeholder="user.created" value="user.created" />
+      <div class="form-hint">Dot-separated. Wildcards (* #) are for subscriptions, not event types.</div>
+    </div>
+    <div class="form-row">
+      <label>Payload (JSON)</label>
+      <textarea id="pub-payload" rows="5" placeholder='{"key": "value"}'>{}</textarea>
+    </div>
+    <div class="form-row">
+      <label>Idempotency key <span class="muted" style="text-transform:none;font-size:11px;">(blank = auto UUID)</span></label>
+      <input id="pub-key" placeholder="e.g. order-42-created" />
+      <div class="form-hint">Re-sending the same key is deduplicated — same event_id is returned.</div>
+    </div>
+    <div class="result-box" id="pub-result"></div>
+    <div class="form-actions">
+      <button id="pub-cancel">Cancel</button>
+      <button class="primary" id="pub-submit">Send Event</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Register Endpoint modal ─────────────────────────────────────────── -->
+<div class="modal-overlay" id="modal-register">
+  <div class="modal">
+    <h3>Register Endpoint</h3>
+    <div class="form-row">
+      <label>Webhook URL</label>
+      <input id="reg-url" placeholder="https://example.com/webhook" />
+    </div>
+    <div class="form-row">
+      <label>Tenant ID</label>
+      <input id="reg-tenant" value="00000000-0000-0000-0000-000000000001" />
+    </div>
+    <div class="form-row">
+      <label>Shared secret</label>
+      <input id="reg-secret" placeholder="HMAC signing key" />
+    </div>
+    <div class="form-row">
+      <label>Subscription patterns</label>
+      <input id="reg-patterns" placeholder="user.* orders.#" />
+      <div class="form-hint">Space or comma separated. * = one segment, # = zero or more trailing.</div>
+    </div>
+    <div class="result-box" id="reg-result"></div>
+    <div class="form-actions">
+      <button id="reg-cancel">Cancel</button>
+      <button class="primary" id="reg-submit">Register</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Event</h2>
+    <div class="spacer" style="flex:1"></div>
+    <button class="closebtn" id="drawer-close">✕</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<div id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function fmtTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+function relTime(iso) {
+  if (!iso) return "";
+  const diff = (new Date(iso) - new Date()) / 1000;
+  const abs = Math.abs(diff);
+  const unit = abs < 60 ? [abs, "s"] : abs < 3600 ? [abs / 60, "m"] : abs < 86400 ? [abs / 3600, "h"] : [abs / 86400, "d"];
+  const n = Math.round(unit[0]);
+  return diff < 0 ? `${n}${unit[1]} ago` : `in ${n}${unit[1]}`;
+}
+function statusBadge(s) {
+  return `<span class="badge b-${esc(s)}"><span class="dot" style="background:currentColor"></span>${esc(s)}</span>`;
+}
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch {}
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+}
+let toastTimer;
+function toast(msg, kind = "") {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "show " + kind;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ""; }, 2800);
+}
+function randomUUID() {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0;
+    return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
+  });
+}
+
+// ---- tabs --------------------------------------------------------------
+let tab = "events";
+function syncToolbar() {
+  $("#page-controls").style.display = tab === "events" ? "" : "none";
+  $("#btn-publish").style.display   = tab === "events" ? "" : "none";
+  $("#btn-register").style.display  = tab === "subs"   ? "" : "none";
+}
+$$(".tab").forEach(el => el.onclick = () => {
+  tab = el.dataset.tab;
+  $$(".tab").forEach(t => t.classList.toggle("active", t === el));
+  $("#view-events").style.display = tab === "events" ? "" : "none";
+  $("#view-subs").style.display   = tab === "subs"   ? "" : "none";
+  syncToolbar();
+  refresh();
+});
+
+// ---- events list -------------------------------------------------------
+let offset = 0;
+function limit() { return parseInt($("#limit").value, 10); }
+
+async function loadEvents() {
+  const data = await api(`/v1/events?limit=${limit()}&offset=${offset}`);
+  const body = $("#events-body");
+  body.innerHTML = "";
+  $("#events-empty").style.display = data.events.length ? "none" : "";
+  for (const e of data.events) {
+    const counts = [];
+    if (e.succeeded)   counts.push(`<span class="badge b-succeeded">${e.succeeded} ok</span>`);
+    if (e.in_progress) counts.push(`<span class="badge b-pending">${e.in_progress} pending</span>`);
+    if (e.exhausted)   counts.push(`<span class="badge b-exhausted">${e.exhausted} dead</span>`);
+    if (!e.deliveries) counts.push(`<span class="badge b-neutral">0</span>`);
+    const tr = document.createElement("tr");
+    tr.className = "clickable";
+    tr.innerHTML = `
+      <td title="${esc(e.created_at)}">${fmtTime(e.created_at)}</td>
+      <td class="mono">${esc(e.event_type)}</td>
+      <td class="mono muted truncate" title="${esc(e.idempotency_key)}">${esc(e.idempotency_key)}</td>
+      <td>${e.fanned_out_at ? '<span class="badge b-succeeded">yes</span>' : '<span class="badge b-pending">queued</span>'}</td>
+      <td><div class="counts">${counts.join("")}</div></td>`;
+    tr.onclick = () => openEvent(e.event_id, e.event_type);
+    body.appendChild(tr);
+  }
+  $("#range").textContent = `${offset + 1}–${offset + data.events.length}`;
+  $("#prev").disabled = offset === 0;
+  $("#next").disabled = data.events.length < limit();
+}
+
+// ---- subscriptions list ------------------------------------------------
+async function loadSubs() {
+  const data = await api("/v1/endpoints");
+  const body = $("#subs-body");
+  body.innerHTML = "";
+  $("#subs-empty").style.display = data.endpoints.length ? "none" : "";
+  for (const ep of data.endpoints) {
+    const patterns = (ep.subscribed_types || []).map(p => `<span class="chip">${esc(p)}</span>`).join(" ") || '<span class="muted">none</span>';
+    const policy = ep.retry_policy
+      ? `<span class="chip" title="${esc(JSON.stringify(ep.retry_policy))}">custom</span>`
+      : '<span class="muted">default</span>';
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="mono truncate" title="${esc(ep.url)}">${esc(ep.url)}</td>
+      <td class="mono muted truncate" title="${esc(ep.tenant_id)}">${esc(String(ep.tenant_id).slice(0, 8))}…</td>
+      <td>${ep.status === "active" ? '<span class="badge b-active">active</span>' : statusBadge(ep.status)}</td>
+      <td><div class="counts">${patterns}</div></td>
+      <td>${policy}</td>
+      <td class="mono">${ep.delivery_count}</td>
+      <td class="muted" title="${esc(ep.created_at)}">${fmtTime(ep.created_at)}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+// ---- event drawer (drill into deliveries + attempts) -------------------
+let currentEventId = null;
+async function openEvent(eventId, eventType) {
+  currentEventId = eventId;
+  $("#drawer-title").innerHTML = `Event · <span class="mono">${esc(eventType)}</span>`;
+  $("#drawer-body").innerHTML = '<div class="loading">Loading…</div>';
+  openDrawer();
+  await renderEvent();
+}
+async function renderEvent() {
+  const data = await api(`/v1/events/${currentEventId}`);
+  const ev = data.event;
+  const dels = data.deliveries;
+  let html = `
+    <div class="kv"><div class="k">Event ID</div><div class="mono">${esc(ev.event_id)}</div></div>
+    <div class="kv"><div class="k">Type</div><div class="mono">${esc(ev.event_type)}</div></div>
+    <div class="kv"><div class="k">Idempotency key</div><div class="mono">${esc(ev.idempotency_key)}</div></div>
+    <div class="kv"><div class="k">Created</div><div>${fmtTime(ev.created_at)}</div></div>
+    <div class="kv"><div class="k">Fanned out</div><div>${ev.fanned_out_at ? fmtTime(ev.fanned_out_at) : '<span class="muted">not yet</span>'}</div></div>
+    <div class="section-title">Payload</div>
+    <pre class="payload">${esc(JSON.stringify(ev.payload, null, 2))}</pre>
+    <div class="section-title">Deliveries (${dels.length})</div>`;
+  if (!dels.length) html += '<div class="muted">No deliveries — event not yet fanned out, or no endpoints matched.</div>';
+  for (const d of dels) {
+    const retryable = d.status === "failed" || d.status === "exhausted";
+    html += `
+      <div class="delivery" data-id="${esc(d.delivery_id)}">
+        <div class="delivery-head">
+          <div class="url mono truncate" title="${esc(d.url)}">${esc(d.url)}</div>
+          ${statusBadge(d.status)}
+          <span class="muted">${d.attempt_count} attempt${d.attempt_count === 1 ? "" : "s"}</span>
+          <span class="muted" title="${esc(d.next_attempt_at)}">next ${relTime(d.next_attempt_at)}</span>
+          <button class="icon-btn js-attempts">Attempts</button>
+          <button class="icon-btn js-retry primary" ${retryable ? "" : "disabled"} title="${retryable ? "Requeue this delivery now" : "Only failed/exhausted deliveries can be retried"}">Retry</button>
+        </div>
+        <div class="attempts" style="display:none;"></div>
+      </div>`;
+  }
+  $("#drawer-body").innerHTML = html;
+
+  $$("#drawer-body .delivery").forEach(card => {
+    const id = card.dataset.id;
+    $(".js-retry", card).onclick = (e) => { e.stopPropagation(); retry(id); };
+    $(".js-attempts", card).onclick = (e) => { e.stopPropagation(); toggleAttempts(card, id); };
+  });
+}
+async function toggleAttempts(card, deliveryId) {
+  const box = $(".attempts", card);
+  if (box.style.display !== "none") { box.style.display = "none"; return; }
+  box.style.display = "";
+  box.innerHTML = '<div class="loading">Loading attempts…</div>';
+  const data = await api(`/v1/deliveries/${deliveryId}/attempts`);
+  if (!data.attempts.length) { box.innerHTML = '<div class="loading">No attempts recorded yet.</div>'; return; }
+  let rows = data.attempts.map(a => `
+    <tr>
+      <td class="mono">#${a.attempt_no}</td>
+      <td>${a.http_status != null ? statusCode(a.http_status) : '<span class="muted">—</span>'}</td>
+      <td class="mono">${a.error ? `<span class="badge b-exhausted">${esc(a.error)}</span>` : '<span class="muted">—</span>'}</td>
+      <td class="mono">${a.latency_ms != null ? a.latency_ms + " ms" : "—"}</td>
+      <td class="muted" title="${esc(a.attempted_at)}">${fmtTime(a.attempted_at)}</td>
+    </tr>`).join("");
+  box.innerHTML = `<table><thead><tr><th>Attempt</th><th>HTTP</th><th>Error</th><th>Latency</th><th>At</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function statusCode(code) {
+  const cls = code >= 200 && code < 300 ? "b-succeeded" : code >= 500 ? "b-exhausted" : "b-failed";
+  return `<span class="badge ${cls}">${code}</span>`;
+}
+async function retry(deliveryId) {
+  try {
+    await api(`/v1/deliveries/${deliveryId}/retry`, { method: "POST" });
+    toast("Delivery requeued", "ok");
+    await renderEvent();
+    if (tab === "events") loadEvents().catch(() => {});
+  } catch (e) {
+    toast("Retry failed: " + e.message, "err");
+  }
+}
+
+// ---- drawer open/close -------------------------------------------------
+function openDrawer() { $("#overlay").classList.add("open"); $("#drawer").classList.add("open"); }
+function closeDrawer() { $("#overlay").classList.remove("open"); $("#drawer").classList.remove("open"); currentEventId = null; }
+$("#overlay").onclick = closeDrawer;
+$("#drawer-close").onclick = closeDrawer;
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if ($("#modal-publish").classList.contains("open")) closeModal("publish");
+    else if ($("#modal-register").classList.contains("open")) closeModal("register");
+    else closeDrawer();
+  }
+});
+
+// ---- modal helpers -----------------------------------------------------
+function openModal(name) { $(`#modal-${name}`).classList.add("open"); }
+function closeModal(name) {
+  $(`#modal-${name}`).classList.remove("open");
+  $(`#${name === "publish" ? "pub" : "reg"}-result`).style.display = "none";
+}
+
+// ---- publish event modal -----------------------------------------------
+$("#btn-publish").onclick = () => openModal("publish");
+$("#pub-cancel").onclick  = () => closeModal("publish");
+$("#modal-publish").onclick = (e) => { if (e.target === $("#modal-publish")) closeModal("publish"); };
+
+$("#pub-submit").onclick = async () => {
+  const btn = $("#pub-submit");
+  const resultBox = $("#pub-result");
+  const type = $("#pub-type").value.trim();
+  const payloadStr = $("#pub-payload").value.trim();
+  const key = $("#pub-key").value.trim() || randomUUID();
+
+  if (!type) { toast("Event type is required", "err"); return; }
+  let payload;
+  try { payload = JSON.parse(payloadStr || "{}"); }
+  catch { toast("Payload must be valid JSON", "err"); return; }
+
+  btn.disabled = true;
+  btn.textContent = "Sending…";
+  resultBox.style.display = "none";
+  try {
+    const data = await api("/v1/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+      body: JSON.stringify({ event_type: type, payload }),
+    });
+    resultBox.className = "result-box ok";
+    resultBox.innerHTML =
+      `<b style="color:var(--green)">${data.duplicate ? "Duplicate (idempotent)" : "Accepted"}</b><br>` +
+      `event_id &nbsp;→ <span style="color:var(--text)">${esc(data.event_id)}</span><br>` +
+      `key &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ <span style="color:var(--text)">${esc(key)}</span>`;
+    resultBox.style.display = "";
+    toast(data.duplicate ? "Duplicate — returned existing event" : "Event published", "ok");
+    loadEvents().catch(() => {});
+  } catch (e) {
+    resultBox.className = "result-box err";
+    resultBox.textContent = "Error: " + e.message;
+    resultBox.style.display = "";
+    toast("Publish failed: " + e.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Send Event";
+  }
+};
+
+// ---- register endpoint modal -------------------------------------------
+$("#btn-register").onclick = () => openModal("register");
+$("#reg-cancel").onclick   = () => closeModal("register");
+$("#modal-register").onclick = (e) => { if (e.target === $("#modal-register")) closeModal("register"); };
+
+$("#reg-submit").onclick = async () => {
+  const btn = $("#reg-submit");
+  const resultBox = $("#reg-result");
+  const url = $("#reg-url").value.trim();
+  const tenant_id = $("#reg-tenant").value.trim();
+  const secret = $("#reg-secret").value.trim();
+  const rawPatterns = $("#reg-patterns").value.trim();
+
+  if (!url)     { toast("Webhook URL is required", "err"); return; }
+  if (!secret)  { toast("Shared secret is required", "err"); return; }
+  const patterns = rawPatterns.split(/[\s,]+/).map(p => p.trim()).filter(Boolean);
+
+  btn.disabled = true;
+  btn.textContent = "Registering…";
+  resultBox.style.display = "none";
+  try {
+    const data = await api("/v1/endpoints", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tenant_id, url, secret, patterns }),
+    });
+    resultBox.className = "result-box ok";
+    resultBox.innerHTML =
+      `<b style="color:var(--green)">${data.duplicate ? "Already registered (reused)" : "Registered"}</b><br>` +
+      `endpoint_id → <span style="color:var(--text)">${esc(data.endpoint_id)}</span>`;
+    resultBox.style.display = "";
+    toast(data.duplicate ? "Reused existing endpoint" : "Endpoint registered", "ok");
+    if (tab === "subs") loadSubs().catch(() => {});
+  } catch (e) {
+    resultBox.className = "result-box err";
+    resultBox.textContent = "Error: " + e.message;
+    resultBox.style.display = "";
+    toast("Registration failed: " + e.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Register";
+  }
+};
+
+// ---- refresh / paging / auto ------------------------------------------
+async function refresh() {
+  $("#status").textContent = "Loading…";
+  try {
+    if (tab === "events") await loadEvents();
+    else await loadSubs();
+    $("#status").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (e) {
+    $("#status").textContent = "Error: " + e.message;
+    toast("Load failed: " + e.message, "err");
+  }
+}
+$("#refresh").onclick = refresh;
+$("#limit").onchange = () => { offset = 0; refresh(); };
+$("#prev").onclick = () => { offset = Math.max(0, offset - limit()); refresh(); };
+$("#next").onclick = () => { offset += limit(); refresh(); };
+
+let autoTimer;
+$("#auto").onchange = (e) => {
+  clearInterval(autoTimer);
+  if (e.target.checked) autoTimer = setInterval(() => {
+    refresh();
+    if (currentEventId) renderEvent().catch(() => {});
+  }, 5000);
+};
+
+syncToolbar();
+refresh();
+</script>
+</body>
+</html>

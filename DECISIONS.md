@@ -1,0 +1,20 @@
+# DECISIONS — Webhook Delivery System
+
+Guiding constraint: **at-least-once, asynchronous fan-out over HTTP to endpoints we don't control.** Never skip an event; tolerate duplicates. Every decision below serves that.
+
+| # | Decision | Why it won | What I rejected |
+|---|----------|-----------|-----------------|
+| 1 | Decouple ingestion from delivery — accept fast, dedupe on an idempotency key, persist, return `202` | Delivery is slow and unreliable; the producer must never block on it, and a stored event survives a crash | Synchronous delivery in the producer's request; trusting producers to send exactly once |
+| 2 | Fan out into one **independent** delivery per `(event, endpoint)` | A down endpoint must not block delivery to healthy ones | One shared queue per event (head-of-line blocking) |
+| 3 | Absorb bursts with a durable log; shed *sustained* overload with `429` + a producer-side outbox | Load can't vanish — buffer what's transient, push the rest back without losing it | Unbounded buffering; dropping events under load |
+| 4 | Postgres is the **single source of truth** for state and retry timing; the queue carries only work that's due now | Long backoffs, manual retry, replay and audit are trivial in the DB; one schedule owner avoids divergence | Queue timers owning the schedule; double-sourcing the retry schedule |
+| 5 | At-least-once: an exclusive claim stops simultaneous double-sends, duplicates are tolerated and deduped by the subscriber on the event id; payloads are HMAC-signed | Exactly-once is impossible over HTTP, and only the subscriber can dedupe reliably | Chasing exactly-once delivery; allowing silent skips |
+| 6 | Four-table model: `events`, `endpoints`, `deliveries` (current state), `delivery_attempts` (append-only history) | Fan-out needs `endpoints` to match against; current state and high-churn history don't belong in one table | Three tables; folding status churn and history into one |
+| 7 | Split the hot path (`events` + `deliveries`) from the cold path (attempt logs) — batch writes, time-partition, drop partitions to expire | Attempt logs are the bulk of the writes; keeping them off the transactional path bounds the load | One database with one write pattern (write amplification, vacuum storms) |
+| 8 | Make backoff and max-attempts a **configurable policy** — system default plus per-endpoint override; jitter + cap; `exhausted` → dead-letter | Different subscribers need different curves; jitter prevents retry storms; a cap stops infinite retries | A single hardcoded backoff; uncapped or synchronized retries |
+| 9 | Wildcard subscriptions via **trailing-wildcard** patterns, matched by a precomputed candidate set (array overlap) | Subscribers target namespaces with an indexed match and **no schema restructure** | Regex/`LIKE` scans per event; wildcards in any position |
+| 10 | **Shared-key secret only** for v1 | Keeps it simple; the richer model adds nothing needed to prove the design works | Generated/rotated secrets, verification handshake, SSRF allow-listing (all deferred) |
+| 11 | **Redis Streams** for dispatch, Postgres still the source of truth; `XAUTOCLAIM` reclaims crashed workers, the reaper is the durable backstop | Open-source broker with at-least-once dispatch; it holds only due work and is rebuildable from Postgres | SQS (proprietary); putting not-yet-due retries in the broker |
+| 12 | Recovery = re-poll `pending`/`failed` that are due **+** reap stale `inflight`; leave `exhausted` and `succeeded` alone | Postgres is the truth, so restarting workers *is* recovery — without resurrecting dead deliveries or double-firing in-progress ones | Resending everything that isn't `succeeded` |
+
+**Asymmetry I designed around:** a *skip* (an undelivered event) is forbidden; a *duplicate* is tolerated and handled by the subscriber.
